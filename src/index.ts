@@ -1,6 +1,6 @@
 import { definePlugin } from '@qqbot/sdk'
 
-interface Config { characters: string; aiAccountId?: string; aiToken?: string; aiStyle?: string }
+interface Config { characters: string; aiAccountId?: string; aiToken?: string; aiStyle?: string; tavilyToken?: string }
 
 const defaultStyle = '你是吉星派对看板娘，由美咕噜超可爱会长设计。说话亲切活泼，适当带“喵”，回答简短自然。不要声称自己有现实中的身体或能力。'
 
@@ -24,6 +24,34 @@ async function chatWithAI(config: Config, content: string): Promise<string> {
   }
 }
 
+interface SearchData { answer?: string; results?: Array<{ title?: string; url?: string; content?: string }>; images?: Array<string | { url?: string }> }
+
+async function searchWeb(config: Config, query: string, images: boolean): Promise<SearchData | null> {
+  if (!config.tavilyToken?.trim()) return null
+  const response = await fetch('https://api.tavily.com/search', {
+    method: 'POST', headers: { 'Authorization': `Bearer ${config.tavilyToken.trim()}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, search_depth: 'basic', max_results: 3, include_answer: !images, include_images: images, safe_search: true, auto_parameters: false }),
+    signal: AbortSignal.timeout(14000),
+  })
+  if (!response.ok) throw new Error('search failed')
+  return await response.json() as SearchData
+}
+
+async function drawImage(config: Config, prompt: string): Promise<string | null> {
+  const account = config.aiAccountId?.trim() ?? ''
+  const token = config.aiToken?.trim() ?? ''
+  if (!/^[a-f0-9]{32}$/i.test(account) || !token) return null
+  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/black-forest-labs/flux-1-schnell`, {
+    method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, steps: 4 }), signal: AbortSignal.timeout(20000),
+  })
+  if (!response.ok) throw new Error('drawing failed')
+  const data = await response.json() as { result?: { image?: string } }
+  const image = data.result?.image
+  if (typeof image !== 'string' || image.length < 100 || image.length > 7_000_000 || !/^[A-Za-z0-9+/=]+$/.test(image)) throw new Error('invalid image')
+  return image
+}
+
 export default definePlugin<Config>({
   name: 'character-draw',
   apiVersion: 1,
@@ -33,6 +61,7 @@ export default definePlugin<Config>({
   configSchema: {
     type: 'object',
     properties: {
+      tavilyToken: { type: 'string', writeOnly: true, title: 'Tavily 搜索 API 令牌', description: '用于网页搜索和找图；请勿公开。' },
       aiAccountId: { type: 'string', title: 'Cloudflare 账户 ID', description: '用于调用 Workers AI。' },
       aiToken: { type: 'string', writeOnly: true, title: 'Cloudflare AI API 令牌', description: '只需 Workers AI 使用权限，请勿公开。' },
       aiStyle: { type: 'string', format: 'textarea', title: '看板娘说话方式', description: '描述身份、性格和说话方式，留空使用默认风格。' },
@@ -115,6 +144,37 @@ export default definePlugin<Config>({
       }
       if (/^(?:介绍下你自己|介绍一下你自己)[\s！!。.?？]*$/.test(content)) {
         return '哼哼，我是由美咕噜超可爱会长设计的吉星派对看板娘喵，大家可以@我来抽角色玩'
+      }
+      const command = content.match(/^(画图|搜索|找图)(?:\s*[:：]\s*|\s+)([\s\S]+)$/)
+      if (/^(画图|搜索|找图)\s*[:：]?\s*$/.test(content)) return '请在指令后写上内容喵，例如：画图：戴红围巾的小猫。'
+      if (command) {
+        const [, action, rawQuery] = command
+        const query = rawQuery!.trim()
+        if (!query || query.length > 500) return '内容请控制在 500 字以内喵。'
+        try {
+          if (action === '画图') {
+            const image = await drawImage(ctx.config, query)
+            if (!image) return '画图功能还没配置好喵。'
+            const result = await session.reply({ text: '画好啦喵！', image: { base64: image } })
+            if (!result.ok) return '画好了但图片发送失败喵，请稍后再试。'
+            return
+          }
+          const data = await searchWeb(ctx.config, query, action === '找图')
+          if (!data) return '搜索功能还没配置好喵，请管理员先在面板填写 Tavily 搜索令牌。'
+          if (action === '找图') {
+            const image = (data.images ?? []).map(item => typeof item === 'string' ? item : item.url ?? '').find(url => /^https:\/\//i.test(url))
+            if (!image) return '暂时没有找到能发送的图片喵，换个关键词试试。'
+            const result = await session.reply({ text: `找到一张「${query}」的图片喵。`, image: { url: image } })
+            if (!result.ok) return `图片发送失败喵，可能是来源网站限制了访问。图片链接：${image}`
+            return
+          }
+          const links = (data.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 3)
+          if (!links.length) return '没有找到相关网页喵，换个关键词试试。'
+          const answer = typeof data.answer === 'string' && data.answer.trim() ? data.answer.trim().slice(0, 600) : (links[0]?.content ?? '').slice(0, 400)
+          return `${answer || '找到这些网页喵：'}\n\n来源：\n${links.map((item, i) => `${i + 1}. ${(item.title ?? '网页').slice(0, 80)}\n${item.url}`).join('\n')}`
+        } catch {
+          return action === '画图' ? '画图暂时失败了喵，可能是服务繁忙或免费额度用完，请稍后再试。' : '搜索暂时失败了喵，可能是服务繁忙或免费额度用完，请稍后再试。'
+        }
       }
       if (content && !/^(?:抽角色|换一个)[\s！!。.?？]*$/.test(content)) {
         const question = normalize(content)
