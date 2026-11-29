@@ -73,6 +73,12 @@
         "format": "textarea",
         "title": "看板娘说话方式",
         "description": "描述身份、性格和说话方式，留空使用默认风格。"
+      },
+      "tavilyToken": {
+        "type": "string",
+        "writeOnly": true,
+        "title": "Tavily 搜索 API 令牌",
+        "description": "用于网页搜索和找图；请勿公开。"
       }
     }
   },
