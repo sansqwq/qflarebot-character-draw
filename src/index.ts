@@ -25,7 +25,10 @@ async function chatWithAI(config: Config, content: string): Promise<string> {
   // Specific questions about games, people, current events and unfamiliar topics should use evidence.
   const needsSearch = /(?:吉星派对|侦探|角色|攻略|活动|新闻|最新|价格|什么时候|是谁|是什么|怎么获得)/.test(content)
     && /(?:吗|么|谁|什么|怎么|哪|多少|介绍|查询|告诉|知道|了解|说说|介绍|[?？])/.test(content)
-  if (config.tavilyToken?.trim() && needsSearch) return await answerFromSearch(config, content, style)
+  if (config.tavilyToken?.trim() && needsSearch) {
+    const query = content.replace(/^(?:你知道|你了解|请问|能不能介绍一下|介绍一下|介绍下|说说|告诉我)\s*/, '').replace(/[吗嘛呢？?。！!\s]+$/g, '').trim() || content
+    return await answerFromSearch(config, query, style, content)
+  }
   try {
     const system = style + '\n请始终用中文自然回答。遇到不确定、需要实时信息或可能不知道的具体事实时，只输出 SEARCH: 后面跟简短中文搜索词，不要编造；普通闲聊直接回复。'
     const answer = await askAI(config, system, content, 9000)
