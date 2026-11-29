@@ -37,6 +37,28 @@ async function searchWeb(config: Config, query: string, images: boolean): Promis
   return await response.json() as SearchData
 }
 
+
+async function loadSearchImage(url: string): Promise<string | null> {
+  const parsed = new URL(url)
+  const host = parsed.hostname.toLowerCase()
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || /^[\d.]+$/.test(host) || host.includes(':')) return null
+  const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000), headers: { 'Accept': 'image/jpeg,image/png,image/webp,image/gif' } })
+  if (!response.ok || !/^image\/(?:jpeg|png|webp|gif)(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return null
+  const length = Number(response.headers.get('content-length') || 0)
+  if (length > 2_000_000) return null
+  if (!response.body) return null
+  const reader = response.body.getReader()
+  let size = 0, binary = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    size += value.length
+    if (size > 2_000_000) { await reader.cancel(); return null }
+    for (let i = 0; i < value.length; i += 8192) binary += String.fromCharCode(...value.subarray(i, i + 8192))
+  }
+  return size ? btoa(binary) : null
+}
+
 async function drawImage(config: Config, prompt: string): Promise<string | null> {
   const account = config.aiAccountId?.trim() ?? ''
   const token = config.aiToken?.trim() ?? ''
@@ -146,6 +168,10 @@ export default definePlugin<Config>({
         return '哼哼，我是由美咕噜超可爱会长设计的吉星派对看板娘喵，大家可以@我来抽角色玩'
       }
       const command = content.match(/^(画图|搜索|找图)(?:\s*[:：]\s*|\s+)([\s\S]+)$/)
+        ?? (() => {
+          const match = content.match(/^(?:你\s*)?(?:(?:请|可以|能不能|能否|能|麻烦)\s*)?(?:(?:帮我|给我|为我|帮忙)\s*)?画(?:图|一张|一幅|一个|一只|张|幅|个|只)?\s*[:：]?\s*([\s\S]+)$/)
+          return match ? [match[0], '画图', match[1]] : null
+        })()
       if (/^(画图|搜索|找图)\s*[:：]?\s*$/.test(content)) return '请在指令后写上内容喵，例如：画图：戴红围巾的小猫。'
       if (command) {
         const [, action, rawQuery] = command
@@ -162,11 +188,17 @@ export default definePlugin<Config>({
           const data = await searchWeb(ctx.config, query, action === '找图')
           if (!data) return '搜索功能还没配置好喵，请管理员先在面板填写 Tavily 搜索令牌。'
           if (action === '找图') {
-            const image = (data.images ?? []).map(item => typeof item === 'string' ? item : item.url ?? '').find(url => /^https:\/\//i.test(url))
-            if (!image) return '暂时没有找到能发送的图片喵，换个关键词试试。'
-            const result = await session.reply({ text: `找到一张「${query}」的图片喵。`, image: { url: image } })
-            if (!result.ok) return `图片发送失败喵，可能是来源网站限制了访问。图片链接：${image}`
-            return
+            const images = (data.images ?? []).map(item => typeof item === 'string' ? item : item.url ?? '').filter(url => /^https:\/\//i.test(url)).slice(0, 3)
+            if (!images.length) return '暂时没有找到能发送的图片喵，换个关键词试试。'
+            for (const image of images) {
+              try {
+                const base64 = await loadSearchImage(image)
+                if (!base64) continue
+                const result = await session.reply({ text: `找到一张「${query}」的图片喵。`, image: { base64 } })
+                if (result.ok) return
+              } catch { /* 尝试下一张来源 */ }
+            }
+            return `图片暂时发送失败喵，可能是来源网站限制了访问。图片链接：${images[0]}`
           }
           const links = (data.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url)).slice(0, 3)
           if (!links.length) return '没有找到相关网页喵，换个关键词试试。'
