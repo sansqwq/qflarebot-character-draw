@@ -2,7 +2,9 @@
   "name": "character-draw",
   "version": "0.1.0",
   "apiVersion": 1,
-  "permissions": [],
+  "permissions": [
+    "net"
+  ],
   "depends": {},
   "conflicts": [],
   "commands": [],
@@ -54,6 +56,23 @@
         "format": "textarea",
         "title": "角色列表",
         "description": "每行一个角色，格式：角色名 | 图片直链；没有图片时只写名字。"
+      },
+      "aiAccountId": {
+        "type": "string",
+        "title": "Cloudflare 账户 ID",
+        "description": "用于调用 Workers AI。"
+      },
+      "aiToken": {
+        "type": "string",
+        "writeOnly": true,
+        "title": "Cloudflare AI API 令牌",
+        "description": "只需 Workers AI 使用权限，请勿公开。"
+      },
+      "aiStyle": {
+        "type": "string",
+        "format": "textarea",
+        "title": "看板娘说话方式",
+        "description": "描述身份、性格和说话方式，留空使用默认风格。"
       }
     }
   },
