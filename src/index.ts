@@ -150,7 +150,7 @@ async function drawImage(config: Config, prompt: string, images?: PluginContext<
   const reference = await portraitReference
   if (selfPortrait && !reference) throw new Error('portrait reference unavailable')
   const artDirection = explicitRealistic ? '' : 'High quality polished 2D anime illustration, expressive character design, clean precise linework, detailed coloring, harmonious colors, refined shading, professional game illustration. Not a photo, not photorealistic, not 3D render. '
-  if (reference) visualPrompt = 'Draw Mimi, the same anime character in reference image 1. Preserve her long blue and pink hair, pink polka-dot bunny ears, small gold crown, magenta tie and distinctive outfit. Her face is clearly visible, with a detailed expressive anime eye, visible nose and mouth, and natural facial features. Keep hair from covering the whole face. No blank face, no featureless face, no glowing effects covering the face. ' + visualPrompt
+  if (reference) visualPrompt = 'Illustrate Mimi from reference image 1 in the same original game character art style. Faithfully preserve her face shape, large pink-and-blue anime eye, playful open smile and blue bangs that cover the other eye, as well as her long blue and pink hair, pink polka-dot bunny ears, small gold crown, magenta tie and distinctive outfit. Make her face and expression clear, with crisp clean lines, even soft lighting and natural skin tones. ' + visualPrompt
   const form = new FormData()
   form.set('prompt', artDirection + visualPrompt)
   if (reference) form.set('input_image_0', reference, 'mimi.jpg')
