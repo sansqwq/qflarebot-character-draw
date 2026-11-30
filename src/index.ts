@@ -44,11 +44,11 @@ async function chatWithAI(config: Config, content: string): Promise<string> {
 
 interface SearchData { answer?: string; results?: Array<{ title?: string; url?: string; content?: string }>; images?: Array<string | { url?: string }> }
 
-async function searchWeb(config: Config, query: string, images: boolean): Promise<SearchData | null> {
+async function searchWeb(config: Config, query: string, images: boolean, chineseSources = false): Promise<SearchData | null> {
   if (!config.tavilyToken?.trim()) return null
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST', headers: { 'Authorization': `Bearer ${config.tavilyToken.trim()}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, search_depth: 'basic', max_results: 3, include_answer: false, include_images: images, safe_search: true, auto_parameters: false }),
+    body: JSON.stringify({ query, search_depth: 'basic', max_results: 3, include_answer: false, include_images: images, safe_search: true, auto_parameters: false, ...(chineseSources ? { include_domains: ['bilibili.com', 'tieba.baidu.com', 'xiaoheihe.cn', 'heybox.cn', 'zhihu.com', 'baike.baidu.com', 'taptap.cn', 'moegirl.org.cn', 'nga.cn', '3dmgame.com', 'gamersky.com', '17173.com'] } : {}) }),
     signal: AbortSignal.timeout(7500),
   })
   if (!response.ok) throw new Error(`search http ${response.status}`)
@@ -58,15 +58,20 @@ async function searchWeb(config: Config, query: string, images: boolean): Promis
 async function answerFromSearch(config: Config, query: string, style: string, originalQuestion = query): Promise<string> {
   let data: SearchData | null = null
   try {
-    try { data = await searchWeb(config, query.slice(0, 300), false) }
+    try { data = await searchWeb(config, query.slice(0, 300), false, true) }
     catch (error) {
       // Retry a transient network/server failure once, but do not retry authorization or quota failures.
       const detail = String(error)
       if (/search http (?:4\d\d)/.test(detail)) throw error
-      data = await searchWeb(config, query.slice(0, 300), false)
+      data = await searchWeb(config, query.slice(0, 300), false, true)
     }
     if (!data) return '搜索功能还没配置好喵，请管理员先在面板填写 Tavily 搜索令牌。'
     let sources = (data.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && item.content?.trim()).slice(0, 3)
+    if (!sources.length) {
+      // Chinese sources first; if the index has no usable hits, broaden the search once.
+      const broader = await searchWeb(config, query.slice(0, 300), false)
+      sources = (broader?.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && item.content?.trim()).slice(0, 3)
+    }
     if (!sources.length) {
       const shorter = query.replace(/[，,。！？?！、]/g, ' ').replace(/(?:请问|介绍一下|介绍下|你知道|你了解|是什么|吗|呢)/g, ' ').replace(/\s+/g, ' ').trim()
       if (shorter && shorter !== query.trim()) {
