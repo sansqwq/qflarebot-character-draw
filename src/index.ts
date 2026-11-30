@@ -126,7 +126,7 @@ async function drawImage(config: Config, prompt: string, images?: PluginContext<
     const url = 'https://cdn.jsdelivr.net/gh/sansqwq/qflarebot-character-draw@48db15cfc6de3ffc63f31fad93192c4ae80446d4/IMG_4800.jpg'
     const source = await fetch(url, { signal: AbortSignal.timeout(6000) })
     if (!source.ok || !source.body) throw new Error('portrait reference unavailable')
-    const output = await images.input(source.body).transform({ width: 480, height: 480, fit: 'scale-down' }).output({ format: 'image/jpeg' })
+    const output = await images.input(source.body).transform({ width: 768, height: 768, fit: 'scale-down' }).output({ format: 'image/jpeg' })
     const blob = await output.response().blob()
     if (!blob.size || blob.size > 2_000_000) throw new Error('portrait reference unavailable')
     return blob
@@ -150,7 +150,7 @@ async function drawImage(config: Config, prompt: string, images?: PluginContext<
   const reference = await portraitReference
   if (selfPortrait && !reference) throw new Error('portrait reference unavailable')
   const artDirection = explicitRealistic ? '' : 'High quality polished 2D anime illustration, expressive character design, clean precise linework, detailed coloring, harmonious colors, refined shading, professional game illustration. Not a photo, not photorealistic, not 3D render. '
-  if (reference) visualPrompt = 'Draw the same character as in reference image 1, preserving her blue and pink hair, bunny ears, crown and distinctive outfit. ' + visualPrompt
+  if (reference) visualPrompt = 'Draw Mimi, the same anime character in reference image 1. Preserve her long blue and pink hair, pink polka-dot bunny ears, small gold crown, magenta tie and distinctive outfit. Her face is clearly visible, with a detailed expressive anime eye, visible nose and mouth, and natural facial features. Keep hair from covering the whole face. No blank face, no featureless face, no glowing effects covering the face. ' + visualPrompt
   const form = new FormData()
   form.set('prompt', artDirection + visualPrompt)
   if (reference) form.set('input_image_0', reference, 'mimi.jpg')
