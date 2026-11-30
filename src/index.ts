@@ -22,6 +22,14 @@ async function askAI(config: Config, system: string, content: string, timeout: n
 async function chatWithAI(config: Config, content: string): Promise<string> {
   if (content.length > 1000) return '这句话有点长喵，请控制在 1000 字以内。'
   const style = (config.aiStyle?.trim() || defaultStyle).slice(0, 1000)
+  // A roster name plus an explicit character-information request needs the game's context.
+  const names = config.characters.split(/\r?\n/).map(line => line.split('|')[0]?.trim()).filter((name): name is string => !!name && name.length >= 2)
+  const character = names.find(name => content.includes(name))
+  const asksCharacter = character && /(?:介绍|是谁|是什么|资料|背景|技能|攻略|强度|怎么获得|怎么样|了解|知道)/.test(content)
+  if (asksCharacter && config.tavilyToken?.trim()) {
+    const query = `吉星派对 ${character} ${content.replace(character, '').replace(/(?:你|请|帮我|一下|下|吗|呢|[，。！？?\s])/g, ' ').trim() || '角色介绍'}`
+    return await answerFromSearch(config, query, style, content, true)
+  }
   // Specific questions about games, people, current events and unfamiliar topics should use evidence.
   const needsSearch = /(?:吉星派对|侦探|角色|攻略|活动|新闻|最新|价格|什么时候|是谁|是什么|怎么获得)/.test(content)
     && /(?:吗|么|谁|什么|怎么|哪|多少|介绍|查询|告诉|知道|了解|说说|介绍|[?？])/.test(content)
@@ -55,7 +63,7 @@ async function searchWeb(config: Config, query: string, images: boolean, chinese
   return await response.json() as SearchData
 }
 
-async function answerFromSearch(config: Config, query: string, style: string, originalQuestion = query): Promise<string> {
+async function answerFromSearch(config: Config, query: string, style: string, originalQuestion = query, requireGameContext = false): Promise<string> {
   let data: SearchData | null = null
   try {
     try { data = await searchWeb(config, query.slice(0, 300), false, true) }
@@ -66,17 +74,18 @@ async function answerFromSearch(config: Config, query: string, style: string, or
       data = await searchWeb(config, query.slice(0, 300), false, true)
     }
     if (!data) return '搜索功能还没配置好喵，请管理员先在面板填写 Tavily 搜索令牌。'
-    let sources = (data.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && item.content?.trim()).slice(0, 3)
+    const relevant = (item: { title?: string; url?: string; content?: string }) => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && !!item.content?.trim() && (!requireGameContext || /吉星派对|wiki\.biligame\.com\/starengine/i.test(`${item.title ?? ''} ${item.content ?? ''} ${item.url ?? ''}`))
+    let sources = (data.results ?? []).filter(relevant).slice(0, 3)
     if (!sources.length) {
       // Chinese sources first; if the index has no usable hits, broaden the search once.
       const broader = await searchWeb(config, query.slice(0, 300), false)
-      sources = (broader?.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && item.content?.trim()).slice(0, 3)
+      sources = (broader?.results ?? []).filter(relevant).slice(0, 3)
     }
     if (!sources.length) {
       const shorter = query.replace(/[，,。！？?！、]/g, ' ').replace(/(?:请问|介绍一下|介绍下|你知道|你了解|是什么|吗|呢)/g, ' ').replace(/\s+/g, ' ').trim()
       if (shorter && shorter !== query.trim()) {
         const alternative = await searchWeb(config, shorter.slice(0, 300), false)
-        sources = (alternative?.results ?? []).filter(item => typeof item.url === 'string' && /^https:\/\//i.test(item.url) && item.content?.trim()).slice(0, 3)
+        sources = (alternative?.results ?? []).filter(relevant).slice(0, 3)
       }
     }
     if (!sources.length) return '我暂时没查到相关资料喵，换个说法或者多给我一点线索试试。'
