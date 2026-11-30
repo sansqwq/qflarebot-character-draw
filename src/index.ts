@@ -87,11 +87,7 @@ async function answerFromSearch(config: Config, query: string, style: string, or
       if (answer) return `${answer}\n\n参考：${sources[Math.max(0, Math.min(sources.length - 1, (Number(answer.match(/\[(\d+)\]/)?.[1]) || 1) - 1))]!.url}`
     } catch { /* Return the source instead of losing a successful search. */ }
     const first = sources[0]!
-    const plain = (first.content ?? '').replace(/\s+/g, ' ').trim()
-    const sentence = plain.slice(0, 360).match(/^.{1,350}?[。！？!?](?:[”’」』])?/)?.[0]
-    return sentence
-      ? `我找到了一条资料喵，不过暂时没整理好：${sentence}\n参考：${first.url}`
-      : `找到一篇可能相关的资料喵：${(first.title ?? '相关网页').slice(0, 100)}。我暂时没能整理出答案，可以点进去看看：\n${first.url}`
+    return `我找到一篇可能相关的资料喵，但暂时没能整理出可靠的答案：${(first.title ?? '相关网页').slice(0, 100)}。你可以看看：\n${first.url}`
   } catch (error) {
     if (/search http (?:401|403)/.test(String(error))) return '搜索服务认证失败喵，请管理员检查搜索令牌。'
     if (/search http (?:429|432)/.test(String(error))) return '搜索服务的请求次数或额度可能到上限了喵，请稍后再试。'
@@ -320,7 +316,7 @@ export default definePlugin<Config>({
         // A general roster question can be answered from the owner's configured pool, without a web request.
         const asksRoster = /(?:吉星派对|抽卡池|角色池)/.test(content)
           && /(?:角色|人物)/.test(content)
-          && /(?:有哪些|有哪几|有什么|都有谁|分别是|名单|列表|叫什么)/.test(content)
+          && (/(?:有哪些|有哪几|有什么|都有谁|分别是|名单|列表|叫什么)/.test(content) || /(?:知道|了解)(?:吉星派对|抽卡池|角色池)的?(?:角色|人物)(?:吗|么|嘛|呢|[？?。！!\s])*$/.test(content))
           && !/(?:技能|强度|排行|推荐|皮肤|获取|解锁)/.test(content)
         if (asksRoster) {
           const names = ctx.config.characters.split(/\r?\n/).map(line => line.split('|')[0]?.trim()).filter(Boolean)
