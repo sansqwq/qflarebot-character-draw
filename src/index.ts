@@ -19,6 +19,16 @@ async function askAI(config: Config, system: string, content: string, timeout: n
   return typeof answer === 'string' && answer.trim() ? answer.trim().slice(0, 1800) : null
 }
 
+async function answerWithin(task: Promise<string>, timeoutMs = 20000): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      task,
+      new Promise<string>(resolve => { timer = setTimeout(() => resolve('我查得有点慢喵，这次没赶上回复，请稍后再试。'), timeoutMs) }),
+    ])
+  } finally { if (timer !== undefined) clearTimeout(timer) }
+}
+
 type ChatTurn = { user: string; assistant: string }
 
 async function chatWithAI(config: Config, content: string, history: ChatTurn[] = []): Promise<string> {
@@ -323,7 +333,7 @@ export default definePlugin<Config>({
             if (!result.ok) return '画好了但图片发送失败喵，请稍后再试。'
             return
           }
-          if (action === '搜索') return await answerFromSearch(ctx.config, query, (ctx.config.aiStyle?.trim() || defaultStyle).slice(0, 1000))
+          if (action === '搜索') return await answerWithin(answerFromSearch(ctx.config, query, (ctx.config.aiStyle?.trim() || defaultStyle).slice(0, 1000)))
           const data = await searchWeb(ctx.config, query, true)
           if (!data) return '搜索功能还没配置好喵，请管理员先在面板填写 Tavily 搜索令牌。'
           if (action === '找图') {
@@ -361,7 +371,7 @@ export default definePlugin<Config>({
           if (names.length) return await remember(`我现在的抽卡池里有 ${names.length} 位角色喵：\n${names.join('、')}。\n这是看板娘当前的角色池，不一定包含游戏全部角色喵。`)
         }
         const history = await readTurns()
-        const answer = await chatWithAI(ctx.config, content, history)
+        const answer = await answerWithin(chatWithAI(ctx.config, content, history))
         return await remember(answer, history)
       }
       const entries = ctx.config.characters.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
