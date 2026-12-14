@@ -262,7 +262,10 @@ export default definePlugin<Config>({
       if (!result.ok) ctx.logger.warn('欢迎新人消息发送失败', { status: result.status, error: result.error })
     },
     'qq.group.at_message': async ({ session, ctx }) => {
-      if (!session.atMe || session.addressedToOthers) return
+      if (!session.atMe || session.addressedToOthers) {
+        ctx.logger.info('跳过群消息：收件人识别', { atMe: session.atMe, addressedToOthers: session.addressedToOthers, hasQuote: !!session.quote })
+        return
+      }
       if (session.targetId) {
         const key = `goodnight-group:${session.targetId}`
         try { if (!await ctx.kv.get(key)) await ctx.kv.put(key, '1') }
